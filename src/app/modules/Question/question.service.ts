@@ -4,6 +4,7 @@ import prisma from '../../utils/prisma';
 import Email from '../../utils/sendMail';
 import QueryBuilder2 from '../../builder/QueryBuilder2';
 import { formatDateTimeArabic } from '../../utils/formatDateAndTime';
+import { Prisma } from '@prisma/client';
 
 const createQuestionIntoDB = async (payload: any) => {
   return await prisma.question.create({
@@ -17,7 +18,173 @@ const createQuestionIntoDB = async (payload: any) => {
   });
 };
 
+//--------- import csv -------------
 
+const parseOptions = (q: any) => {
+  switch (q.type) {
+    case "MULTIPLE_CHOICE":
+      // Parcourir les 6 options et ignorer les champs vides
+      return [1, 2, 3, 4, 5, 6]
+        .map((i) => q[`option${i}`])
+        .filter((option) => option && option.trim() !== "")
+        .map((option) => ({
+          text: option.trim(),
+        }));
+
+    case "TRUE_FALSE":
+      return [
+        { text: "True" },
+        { text: "False" },
+      ];
+
+    case "PUT_IN_ORDER":
+      return (q.options || []).map((x: string) => x);
+
+    case "MATCH_PAIRS":
+      // option1 = left, option2 = right
+      return [1, 2, 3, 4, 5, 6]
+        .map((i) => ({
+          left: q[`option${i}`],
+          right: q[`option${i + 1}`],
+        }))
+        .filter(
+          (pair) =>
+            pair.left?.trim() &&
+            pair.right?.trim()
+        )
+        .map((pair) => ({
+          left: pair.left.trim(),
+          right: pair.right.trim(),
+        }));
+
+    default:
+      return [];
+  }
+};
+
+
+const parseAnswer = (q: any) => {
+  switch (q.type) {
+    case "MULTIPLE_CHOICE":
+      return q.answer;
+
+    case "TRUE_FALSE":
+      return q.answer;
+
+    case "PUT_IN_ORDER":
+      return q.answer;
+
+    case "FLIPCARD":
+      return {
+        front: q.front,
+        back: q.back,
+      };
+
+    case "MATCH_PAIRS":
+      /*return q.pairs
+        ?.split("|")
+        .map((p: string) => {
+          const [left, right] = p.split(":");
+          return { left, right };
+        });*/
+
+        // option1 = left, option2 = right
+      return [1, 2, 3, 4, 5, 6]
+        .map((i) => ({
+          left: q[`option${i}`],
+          right: q[`option${i + 1}`],
+        }))
+        .filter(
+          (pair) =>
+            pair.left?.trim() &&
+            pair.right?.trim()
+        )
+        .map((pair) => ({
+          left: pair.left.trim(),
+          right: pair.right.trim(),
+        }));
+
+    default:
+      return null;
+  }
+};
+
+const importCsv = async (payload: any) => {
+  const questions = payload.questions;
+  const formatted = [];
+
+  // Mémoriser les leçons déjà trouvées ou créées
+  const lessonCache = new Map<string, any>();
+
+  for (const q of questions) {
+    // 1. Rechercher le chapitre
+    const chapter = await prisma.chapter.findFirst({
+      where: {
+        title: q.chapterTitle.trim(),
+      },
+    });
+
+    if (!chapter) {
+      throw new Error(`Chapter not found: ${q.chapterTitle}`);
+    }
+
+    // 2. Créer une clé unique chapitre + leçon
+    const lessonTitle = q.lessonTitle.trim();
+    const lessonKey = `${chapter.id}_${lessonTitle.toLowerCase()}`;
+
+    let lesson = lessonCache.get(lessonKey);
+
+    // 3. Chercher ou créer la leçon uniquement si elle n'est pas en cache
+    if (!lesson) {
+      lesson = await prisma.lesson.findFirst({
+        where: {
+          title: lessonTitle,
+          chapterId: chapter.id,
+        },
+      });
+
+      if (!lesson) {
+        lesson = await prisma.lesson.create({
+          data: {
+            title: lessonTitle,
+            chapterId: chapter.id,
+            level: q.level || chapter.level,
+            type: "LESSON",
+            status: "ACTIVE",
+            image: "",
+            order: 0,
+            createdAt: new Date("2025-11-05T12:44:57.539Z"),
+          },
+        });
+      }
+
+      // Ajouter la leçon au cache
+      lessonCache.set(lessonKey, lesson);
+    }
+
+    // 4. Préparer la question
+    formatted.push({
+      chapterId: chapter.id,
+      lessonId: lesson.id,
+      type: q.type,
+      title: q.title,
+      options: parseOptions(q),
+      answer: parseAnswer(q),
+      explanation: q.explanation || "",
+      suggestion: q.suggestion || "",
+      level: q.level || "BEGINNER",
+      fixedScore: 5,
+    });
+  }
+
+  const result = await prisma.question.createMany({
+    data: formatted,
+  });
+
+  return result;
+};
+
+//-----------------------------------
 
 const createMultipleQuestiontoDB = async (payload: any[]) => {
   return await prisma.question.createMany({
@@ -134,6 +301,139 @@ orderedQuestions.forEach((a:any)=>
 
 };
 
+
+
+
+const createMultipleCheckpointToDB = async (payload: string[]) => {
+  if (!payload || payload.length === 0) {
+    throw new Error("Please select at least one question");
+  }
+
+  // Éviter les identifiants en double dans la sélection
+  const uniquePayload = [...new Set(payload)];
+
+  // 1. Récupérer les questions originales
+  const questions = await prisma.question.findMany({
+    where: {
+      id: { in: uniquePayload },
+    },
+    include: {
+      lesson: true,
+    },
+  });
+
+  if (questions.length !== uniquePayload.length) {
+    throw new Error("Some selected questions were not found");
+  }
+
+  // 2. Respecter l'ordre de sélection
+  const orderedQuestions = uniquePayload.map((id) =>
+    questions.find((q) => q.id === id)!
+  );
+
+  // 3. Vérifier le chapitre d'origine
+  const firstLesson = orderedQuestions[0].lesson;
+
+  if (!firstLesson) {
+    throw new Error("Selected questions must belong to a lesson");
+  }
+
+  const chapterId = firstLesson.chapterId;
+
+  const sameChapter = orderedQuestions.every(
+    (q) => q.lesson?.chapterId === chapterId
+  );
+
+  if (!sameChapter) {
+    throw new Error(
+      "All selected questions must belong to the same chapter"
+    );
+  }
+
+  // 4. Créer ou récupérer le Checkpoint existant
+  return await prisma.$transaction(async (tx) => {
+    const chapter = await tx.chapter.findUnique({
+      where: { id: chapterId },
+    });
+
+    if (!chapter) {
+      throw new Error("Chapter not found");
+    }
+
+    // Chercher le Checkpoint déjà existant
+    let checkpointLesson = await tx.lesson.findFirst({
+      where: {
+        chapterId,
+        type: "CHECHPOINT",
+      },
+    });
+
+    // S'il n'existe pas, le créer
+    if (!checkpointLesson) {
+      const lessons = await tx.lesson.findMany({
+        where: { chapterId },
+        select: { order: true },
+      });
+
+      const maxOrder = Math.max(
+        0,
+        ...lessons.map((lesson) => lesson.order ?? 0)
+      );
+
+      checkpointLesson = await tx.lesson.create({
+        data: {
+          title: "Checkpoint",
+          type: "CHECHPOINT",
+          chapterId,
+          level: chapter.level,
+          image: chapter.image,
+          order: maxOrder + 1,
+        },
+      });
+    }
+
+    // 5. Copier les questions dans le Checkpoint
+    const createdQuestions = [];
+
+    for (const q of orderedQuestions) {
+      // Les options ne doivent pas contenir de null JSON
+      if (q.options.some((option) => option === null)) {
+        throw new Error(
+          `Question ${q.id} contains a null option`
+        );
+      }
+
+      const newQuestion = await tx.question.create({
+        data: {
+          chapterId,
+          lessonId: checkpointLesson.id,
+          level: q.level,
+          type: q.type,
+          title: q.title,
+          document: q.document,
+          documentType: q.documentType,
+          point: q.point,
+          explanation: q.explanation,
+          order: q.order,
+          options: q.options as Prisma.InputJsonValue[],
+          answer:
+            q.answer === null
+              ? null
+              : (q.answer as Prisma.InputJsonValue),
+          suggestion: q.suggestion,
+          fixedScore: q.fixedScore,
+        },
+      });
+
+      createdQuestions.push(newQuestion);
+    }
+
+    return {
+      lesson: checkpointLesson,
+      questions: createdQuestions,
+    };
+  });
+};
 
 
 
@@ -881,6 +1181,8 @@ export const QuestionServices = {
   createMultipleQuestiontoDB,
   createMultipleFinalQuestiontoDB,
   getAllQuestionsFromDBWithQuery,
+  importCsv,
+  createMultipleCheckpointToDB,
   // searchQuestionsFromDB,
   getFilteredQuestions
 

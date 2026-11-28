@@ -38,7 +38,32 @@ const createMultipleFinalQuestion = catchAsync(async (req, res) => {
     data: result,
   });
 });
+//---------- csv import ---------------------
 
+const importCsv = catchAsync(async (req, res) => {
+  const result = await QuestionServices.importCsv(req.body);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "CSV imported successfully",
+    data: result,
+  });
+});
+
+// --------------------- Create Multiple Checkpoint ----------------
+const createMultipleCheckpoint = catchAsync(async (req, res) => {
+  const result = await QuestionServices.createMultipleCheckpointToDB(
+    req.body.data
+  );
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: 'Checkpoint created successfully',
+    data: result,
+  });
+});
 
 // ------------------ Get All Questions ----------------
 
@@ -186,8 +211,10 @@ export const QuestionControllers = {
   saveQuestionIntoDB,
   getSaveQuestions,
   reportQuestion,
+  importCsv,
   getReportedQuestion,
   createMultipleQuestion,
   createMultipleFinalQuestion,
+  createMultipleCheckpoint,
   getAllQuestionsFromDBWithQuery
 };

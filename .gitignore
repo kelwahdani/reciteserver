@@ -9,4 +9,4 @@ generate-module.ts
 node_modules
 dist
 .env.example
-*.json
+**/*firebase*.json

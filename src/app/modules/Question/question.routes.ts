@@ -39,6 +39,16 @@ router.post(
   QuestionControllers.reportQuestion
 );
 
+router.post(
+  "/import-csv",
+ // auth("USER"),
+  QuestionControllers.importCsv
+);
+
+router.post(
+  "/checkpoint",
+  QuestionControllers.createMultipleCheckpoint
+);
 
 router.get(
   '/save-question/me',

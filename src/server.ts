@@ -6,7 +6,7 @@ import { UserServices } from './app/modules/User/user.service';
 import { ChapterServices } from './app/modules/Chapter/chapter.service';
 
 
-const port = config.port || 5000;
+const port = Number(config.port) || 5000;
 
 async function main() {
   const server: Server = app.listen(port, () => {
