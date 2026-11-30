@@ -1,3 +1,4 @@
+
 import { Server } from 'http';
 import app from './app';
 import seedSuperAdmin from './app/DB';
@@ -5,17 +6,17 @@ import config from './config';
 import { UserServices } from './app/modules/User/user.service';
 import { ChapterServices } from './app/modules/Chapter/chapter.service';
 
+export default app;
 
 const port = Number(config.port) || 5000;
 
 async function main() {
   const server: Server = app.listen(port, () => {
-
     seedSuperAdmin();
-    UserServices.createCertificateAutoApproval()
-    ChapterServices.createFinalCheckpointChapter()
-    
+    UserServices.createCertificateAutoApproval();
+    ChapterServices.createFinalCheckpointChapter();
   });
+
   const exitHandler = () => {
     if (server) {
       server.close(() => {
@@ -36,4 +37,7 @@ async function main() {
   });
 }
 
-main();
+// Vercel gère lui-même le serveur HTTP.
+if (!process.env.VERCEL) {
+  main();
+}
