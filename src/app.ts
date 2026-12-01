@@ -77,10 +77,10 @@ app.use(async (req: Request, res: Response, next: NextFunction) => {
   });
 });
 
+const ENABLE_CRON_JOBS = process.env.ENABLE_CRON_JOBS !== 'false';
 
 
-
-
+if (ENABLE_CRON_JOBS) {
 
 // Generating daily challenges strat ----------------------------------------------- Done
 cron.schedule('* * * * *', async () => {
@@ -701,5 +701,5 @@ cron.schedule('*/1 * * * *', async () => {
 });
 
 // // blockForWeek end-------------------------------------------------------------------------------Done
-
+}
 export default app;
